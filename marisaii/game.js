@@ -675,6 +675,7 @@ const SPR = {
 SPR.cartknight1 = SPR.cartknight.map(f => f.map(r => r.replace(/y/g, 'r')));
 SPR.cartknight2 = SPR.cartknight.map(f => f.map(r => r.replace(/y/g, 'c')));
 const sprCache = new Map();
+let FLASH = null;   // set while an enemy that was just hit is being drawn: its sprite, cart and crown all come out this one colour
 function sprCanvas(name, f, flip, tint) {
   const key = name + '|' + f + (flip ? 'F' : '') + (tint || '');
   let c = sprCache.get(key);
@@ -699,7 +700,7 @@ function sprCanvas(name, f, flip, tint) {
 }
 function drawSpr(name, f, x, y, flip, scale, tint) {
   scale = scale || 1;
-  const c = sprCanvas(name, f, flip, tint);
+  const c = sprCanvas(name, f, flip, tint || FLASH);
   ctx.drawImage(c, Math.round(x - c.width * scale / 2), Math.round(y - c.height * scale), c.width * scale, c.height * scale);
 }
 
@@ -735,7 +736,8 @@ function drawArt(k, f, x, y, flip, tint, scale) {
   if (!hasArt(k)) return false;
   const a = ART[k], s = scale || 1;
   let src = IMG[k];
-  if (tint) {                                    // Shadow Greg: the same sheet, painted one colour
+  tint = tint || FLASH;
+  if (tint) {                                    // Shadow Greg, or a hit flash: the same sheet, painted one colour
     if (!artTint.has(k + tint)) {
       const c = document.createElement('canvas'); c.width = src.naturalWidth; c.height = src.naturalHeight;
       const g = c.getContext('2d');
@@ -782,7 +784,7 @@ const G = {
   metHoa: false, examPassed: false, raspa: false,
   bossRim: false, bossRiver: false, bossZoo: false, bossCedar: false, bossShadow: false,
   bossStacks: false, bossCaverns: false, bossMissions: false, hasMaglite: false, hasAccordion: false,
-  shadeKnown: false, limpiaKnown: false, hasDog: false,
+  shadeKnown: false, limpiaKnown: false, hasDog: false, metBoss: {},
   easy: false, easyPick: false, quest2: false,   // EASY: half damage, lighter bosses, kinder game overs (picked on the title, saved with the game)
   // the towns: what you carry for whom, and what they taught you for it
   spfKnown: false, rocketKnown: false, grackleKnown: false, washKnown: false,
@@ -796,6 +798,8 @@ window.G = G;
 const COST = { atk: [40, 80, 130, 190, 260, 340], mag: [25, 50, 85, 125, 170, 220], lif: [20, 40, 70, 105, 145, 190] };
 const STATS = ['atk', 'mag', 'lif'];
 const level = () => G.atk + G.mag + G.lif - 2;
+const capped = () => level() >= 7;
+const PIN_XP = 150;   // past level seven, this much XP is a Fiesta pin: Zelda II's rule, where the level-up after the last one is a 1-up
 const heatLimit = () => G.easy ? 5 : 3;   // seconds of standing in the August sun before it costs life
 // play time as H:MM:SS, or M:SS under an hour
 const clock = sec => { const h = (sec / 3600) | 0, m = ((sec / 60) | 0) % 60, s2 = (sec | 0) % 60, p = n => (n < 10 ? '0' : '') + n; return (h ? h + ':' + p(m) : m) + ':' + p(s2); };
@@ -832,7 +836,7 @@ const SAVE_FIELDS = ['xp', 'atk', 'mag', 'lif', 'maxHp', 'maxMg', 'medals',
   'bossStacks', 'bossCaverns', 'bossMissions', 'hasMaglite', 'hasAccordion', 'shadeKnown', 'limpiaKnown', 'hasDog', 'easy', 'quest2',
   'hasCooler', 'hasChamoy', 'pins', 'keys', 'gotKeys', 'opened', 'broken', 'carry', 'pinned', 'hasJackhammer', 'hasWaders',
   'spfKnown', 'rocketKnown', 'grackleKnown', 'washKnown', 'hasPutter', 'hasMolcajete', 'hasHoney', 'hasWater', 'gaveWater',
-  'kidSaved', 'thermosClub', 'helotes', 'burnt'];
+  'kidSaved', 'thermosClub', 'helotes', 'burnt', 'metBoss'];
 function save() {
   const p = {};
   SAVE_FIELDS.forEach(k => p[k] = G[k]);
@@ -2316,9 +2320,12 @@ const SCENES = {
       '              XX                                    ',
       '----------------------------------------------------'
     ], 52),
-    spawns: [['ant', 18, 11], ['cone', 26, 11], ['ant', 33, 11], ['cartknight', 42, 11, 0], ['grackle', 27, 6]],
+    // You are caught in the middle of it, the way Zelda II drops you, with a beat to look around: nothing starts inside
+    // an ant's 150 px. The near ant comes from the kerb, the far one a moment later; a cone guards the way out left,
+    // and the grackle and the knight stand between you and the way out right.
+    spawns: [['cone', 9, 11], ['ant', 16, 11], ['grackle', 37, 6], ['ant', 41, 11], ['cartknight', 46, 11, 0]],
     loot: [['cascaron', 37 * 16 + 8, 4 * 16]],
-    exits: { left: 'over', right: 'over' }, spawnX: 3 * 16
+    exits: { left: 'over', right: 'over' }, spawnX: 27 * 16 + 8
   }),
   greenbelt: () => ({
     music: 'battle', backdrop: 'greenbelt', battle: true, heat: true,
@@ -2336,9 +2343,10 @@ const SCENES = {
       '                                            ',
       'ggggggggggggggggg333gggggggggggggg333ggggggg'
     ], 44),
-    spawns: [['ant', 16, 11], ['wisp', 12, 5], ['wisp', 30, 5], ['ant', 38, 11], ['cone', 24, 11]],
-    loot: [['bigred', 21 * 16 + 8, 11 * 16]],
-    exits: { left: 'over', right: 'over' }, spawnX: 3 * 16
+    // the same ambush in the cedar: you start between a fire-ant mound and a deadfall, and the wisps take their time
+    spawns: [['wisp', 8, 5], ['ant', 13, 11], ['ant', 33, 11], ['wisp', 38, 5], ['cone', 40, 11]],
+    loot: [['bigred', 5 * 16 + 8, 11 * 16]],      // past the mound and the wisp: it used to be a walk in, and should not be free at your feet
+    exits: { left: 'over', right: 'over' }, spawnX: 23 * 16 + 8
   })
 };
 
@@ -2440,8 +2448,11 @@ function enterScene(name, opts) {
   if (s.keystone && !G.hasKeystone) G.pickups.push({ kind: 'keystone', x: s.keystone.x, y: s.keystone.y - 10, t: 1, vx: 0, vy: 0 });
   if (opts.strong) {                         // an 18-wheeler: everything in this fight is a size up
     G.enemies.forEach(e => { if (e.kind === 'cartknight' && e.tier < 2) { const t = KNIGHT[e.tier + 1]; Object.assign(e, { tier: e.tier + 1, hp: t.hp, xp: t.xp }); } });
-    spawnEnemy('cartknight', ((s.w / 2) | 0) * 16 + 8, 11 * 16, 1); spawnEnemy(s.name === 'greenbelt' ? 'wisp' : 'ant', ((s.w * 0.7) | 0) * 16 + 8, 11 * 16 - (s.name === 'greenbelt' ? 60 : 0));
+    // its knight holds the far end: the middle of the scene is where Greg lands
+    spawnEnemy('cartknight', (s.w - 4) * 16 + 8, 11 * 16, 1); spawnEnemy(s.name === 'greenbelt' ? 'wisp' : 'ant', ((s.w * 0.75) | 0) * 16 + 8, 11 * 16 - (s.name === 'greenbelt' ? 60 : 0));
   }
+  // Cart Knights don't work the roads until Greg has pinned a medal. The first road fights teach the low stab; the Rim teaches the duel.
+  if (s.battle && !G.medals && !G.quest2) G.enemies = G.enemies.filter(e => e.kind !== 'cartknight');
   if (s.boss && !G[BOSS[s.boss].flag]) spawnEnemy(s.boss, (s.bossX || 22) * 16 + 8, (s.bossY || 11) * 16);
   const P = newSidePlayer();
   P.x = opts.fromRight && s.spawnRight ? s.spawnRight : (opts.x != null ? opts.x : s.spawnX);
@@ -2484,7 +2495,7 @@ function newSidePlayer() {
 
 // ---------------- XP / levels ----------------
 function nextCost(i) {
-  return level() >= 7 ? Infinity : COST[STATS[i]][G[STATS[i]] - 1];
+  return capped() ? Infinity : COST[STATS[i]][G[STATS[i]] - 1];
 }
 const affordable = () => [0, 1, 2].filter(i => G.xp >= nextCost(i)).length;
 const cheapest = () => Math.min(nextCost(0), nextCost(1), nextCost(2));
@@ -2493,7 +2504,17 @@ const levelReady = () => affordable() > G.declined;
 function gainXp(n) {
   G.xp += n;
   SFX.xp();
+  pinXp();
   if (levelReady() && G.state === 'play') { G.state = 'levelup'; G.levelSel = 0; SFX.levelup(); }
+}
+// Once there is nothing left to buy, XP still has somewhere to go, and so it is still worth keeping.
+function pinXp() {
+  while (capped() && G.xp >= PIN_XP) { G.xp -= PIN_XP; G.lives++; SFX.fanfare(); toast('FIESTA PIN! +1 LIFE'); }
+}
+// Zelda II pops the number where you earned it.
+function xpAt(n, x, y) {
+  gainXp(n);
+  G.parts.push({ x, y, vx: 0, vy: -45, life: 0.9, color: PAL.y, txt: '' + n });
 }
 function loseXp(n) {
   G.xp = Math.max(0, G.xp - n);
@@ -2508,6 +2529,7 @@ function applyLevel(stat) {
   else { G.lif++; G.maxHp += 1; G.hp = G.maxHp; }
   G.declined = 0;
   SFX.levelup();
+  pinXp();                       // the seventh level, bought with XP to spare
   save();
   if (!levelReady()) G.state = 'play';
 }
@@ -2583,15 +2605,15 @@ function killEnemy(e) {
            'HE LOOKS RELIEVED, WHICH IS THE WORST PART.',
            'BEHIND HIM: ONE YELLOW ROSE.'], () => save());
     }
-    gainXp(B.xp);
+    xpAt(B.xp, e.x, e.y - e.h - 8);
     return;
   }
-  gainXp(e.xp || 3);
+  xpAt(e.xp || 3, e.x, e.y - e.h - 8);
   const r = Math.random();
   if (r < 0.35) spawnPickup('cascaron', e.x, e.y - 6, 5);
   else if (r < 0.58) spawnPickup('bigred', e.x, e.y - 6);
   else if (r < 0.68) spawnPickup('heart', e.x, e.y - 6);
-  if (G.scene && G.scene.battle && !G.enemies.some(x => !x.dead && x.kind !== 'tourist')) {
+  if (G.scene && G.scene.battle && !G.enemies.some(x => !x.dead && !x.harmless && !(x.kind === 'cone' && !x.live))) {   // a cone that is only a cone can't be cleared
     toast('ROAD CLEARED! +10 XP');
     gainXp(10);
   }
@@ -2685,19 +2707,26 @@ function updateSidePlayer(dt) {
 
   // pollen nap: you are standing up, asleep, in traffic
   const napping = P.napT > 0;
-  if (napping) { P.napT -= dt; P.bufJump = 0; P.bufAtk = 0; }
+  if (napping) {
+    if (pressed.atk || pressed.jump) { P.napT -= 0.25; SFX.blip(); }   // hammering the buttons shakes it off sooner
+    P.napT -= dt; P.bufJump = 0; P.bufAtk = 0;
+  }
   P.napImmune = Math.max(0, P.napImmune - dt);
 
   if (P.kx) { moveX(P, P.kx * dt); P.kx *= Math.pow(0.001, dt); if (Math.abs(P.kx) < 5) P.kx = 0; }
   if (P.flyT > 0) { flyGreg(P, dt); return; }
 
-  P.crouch = !napping && P.onGround && keys.down;
+  // A blocked cart can shove a crouching Greg under a slab one tile off the floor, where a crouch fits and standing does
+  // not. Standing up into it used to pin him there for good, so with no headroom he stays down and shuffles out.
+  const cramped = P.onGround && bodyHits(P.x, P.y, P.w, BODY_H);
+  P.crouch = P.onGround && (cramped || (!napping && keys.down));
   P.h = P.crouch ? CROUCH_H : BODY_H;
 
   // walk
   let mx = napping ? 0 : (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
-  if (P.crouch) mx = 0;
-  if (mx) { P.face = mx; P.walkT += dt; } else P.walkT = 0;
+  if (mx) P.face = mx;            // crouched, you can still turn to face what is coming; you just can't walk
+  if (P.crouch && !cramped) mx = 0;
+  if (mx) P.walkT += dt; else P.walkT = 0;
   moveX(P, mx * 95 * dt);
 
   // Shadow Greg is watching. Record everything.
@@ -2705,7 +2734,7 @@ function updateSidePlayer(dt) {
   if (P.tape.length > 90) P.tape.shift();
 
   // jump
-  if (P.bufJump > 0 && (P.onGround || P.coyote > 0)) {
+  if (P.bufJump > 0 && (P.onGround || P.coyote > 0) && !cramped) {
     P.bufJump = 0; P.coyote = 0;
     P.vy = -(G.jumpT > 0 ? 350 : 285);
     P.onGround = false;
@@ -2763,7 +2792,9 @@ function updateSidePlayer(dt) {
 
   // heat: August, outdoors, standing still. Shade is a resource.
   if (G.scene.heat && !napping && !G.spf && G.state === 'play') {
-    if (mx === 0 && P.onGround && !P.onPlat && !inShade(P)) {   // riding a lift or barge isn't standing still
+    // riding a lift or barge isn't standing still, and neither is a fight: nothing builds with something hostile within three tiles
+    if (mx === 0 && P.onGround && !P.onPlat && !inShade(P) &&
+        !G.enemies.some(e => !e.dead && !e.harmless && e.state !== 'cone' && Math.abs(e.x - P.x) < 48 && Math.abs(e.y - P.y) < 24)) {
       P.heatT += dt;
       if (P.heatT >= heatLimit()) { P.heatT = 0; damagePlayer(1, P.x, true); toast('THE HEAT'); }
     } else P.heatT = Math.max(0, P.heatT - dt * 2.5);
@@ -2788,6 +2819,9 @@ function updateSidePlayer(dt) {
         if (e.kind === 'cartknight') { cartStabbed(e, P); continue; }
         if (isBoss(e)) { bossStabbed(e, P); continue; }
         damageEnemy(e, G.atk, P.x);
+      } else if (!P.crouch && P.onGround && !isBoss(e) && e.y - e.h > sb.y + sb.h / 2 && e.y <= P.y + 2 &&
+                 Math.abs(sb.x - e.x) * 2 < sb.w + e.w && (!G.lowHintT || Math.abs(G.playTime - G.lowHintT) > 6)) {
+        G.lowHintT = G.playTime; toast('IT IS UNDER YOUR STICK. GET LOW.');   // a standing stab goes clean over an ant, and nothing else says why
       }
     }
     hitChests(sb);
@@ -2956,7 +2990,7 @@ function playerTail(P, dt) {
       if (P.napT <= 0 && P.napImmune <= 0 && P.invuln <= 0) {
         P.napT = 3; P.napImmune = 4.5;           // 3 s asleep, then 1.5 s you can't be put back under
         e.dead = true;                           // its pollen is spent
-        SFX.sneeze(); toast('...ZZZ'); burst(e.x, e.y - 4, PAL.y, 14);
+        SFX.sneeze(); toast('...ZZZ. MASH TO WAKE UP'); burst(e.x, e.y - 4, PAL.y, 14);
       }
       continue;
     }
@@ -3687,7 +3721,7 @@ function bossWake(e, lines) {
   if (e.kind === 'mariachi') {        // his beat is read off the audio clock so they can't drift
     e.t0 = AC ? music.nextT : null; e.clock = 0; e.beat = 3; e.half = -1;
   }
-  say(lines);
+  if (!G.metBoss[e.kind]) { G.metBoss[e.kind] = true; say(lines); }   // the speech is for the first meeting; a rematch starts at once
 }
 // Every boss turns at half health: a beat of freeze, a roar, one new rule.
 function bossPhase(e) {
@@ -4052,7 +4086,7 @@ function updatePickupsSide(dt) {
       else if (p.kind === 'pin') { G.pins[p.id] = true; G.lives++; SFX.fanfare(); toast('FIESTA PIN! +1 LIFE'); save(); }
       else if (p.kind === 'heart') { G.hp = Math.min(G.maxHp, G.hp + 1); SFX.heart(); }
       else if (p.kind === 'bigred') { G.mg = Math.min(G.maxMg, G.mg + 2); SFX.heart(); }
-      else if (p.kind === 'cascaron') { gainXp(p.val || 5); toast('+' + (p.val || 5) + ' XP'); burst(p.x, p.y, PAL.p, 8); }
+      else if (p.kind === 'cascaron') { xpAt(p.val || 5, p.x, p.y - 12); burst(p.x, p.y, PAL.p, 8); }
       else if (p.kind === 'medal') { SFX.fanfare(); }
       else if (p.kind === 'keystone') {
         G.hasKeystone = true; SFX.fanfare(); G.freeze = 0.15;
@@ -4271,6 +4305,7 @@ function updateDialog(dt) {
 
 // ---------------- death / lives ----------------
 // You lose the run, not the progress.
+const diedInAlamo = () => !!G.scene && G.scene.palace === 'alamo';   // the scene is still the room you fell in
 function resolveDeath() {
   G.lives--;
   if (G.lives <= 0) {
@@ -4316,9 +4351,9 @@ function update(dt) {
   if (G.state === 'gameover') {
     if (pressed.use || pressed.atk || pressed.pause) {
       G.lives = G.easy ? 5 : 3; G.hp = G.maxHp; G.mg = G.maxMg; G.lostXp = 0;
-      toOverworld(outside('H').x, outside('H').y);      // continue at Home, like Zelda II's North Palace
+      // continue at Home, like Zelda II's North Palace; a game over inside the Alamo continues at its door, like the Great Palace
+      if (diedInAlamo()) enterScene('alamo0', {}); else toOverworld(outside('H').x, outside('H').y);
       G.state = 'play';
-      playMusic('over');
     }
     return;
   }
@@ -4403,12 +4438,12 @@ function startGame(fresh) {
       shadeKnown: false, limpiaKnown: false, hasDog: false, easy: G.easyPick, quest2: false,
       spfKnown: false, rocketKnown: false, grackleKnown: false, washKnown: false,
       hasPutter: false, hasMolcajete: false, hasHoney: false, hasWater: false, gaveWater: false, kidSaved: false,
-      thermosClub: false, helotes: false, burnt: {},
+      thermosClub: false, helotes: false, burnt: {}, metBoss: {},
       playTime: 0
     });
   } else loadSave();
   G.declined = 0; G.lostXp = 0; G.spellSel = Math.max(0, SPELLS.findIndex(s => G[s.flag]));
-  for (const k of ['pins', 'keys', 'gotKeys', 'opened', 'broken', 'carry', 'pinned', 'burnt']) if (!G[k]) G[k] = {};   // older saves
+  for (const k of ['pins', 'keys', 'gotKeys', 'opened', 'broken', 'carry', 'pinned', 'burnt', 'metBoss']) if (!G[k]) G[k] = {};   // older saves
   G.lives = G.easy ? 5 : 3;
   G.hp = G.maxHp; G.mg = G.maxMg;
   G.state = 'play';
@@ -4570,7 +4605,8 @@ function renderSide(camX) {
   for (const p of G.parts) {
     ctx.fillStyle = p.color;
     ctx.globalAlpha = Math.min(1, p.life * 3);
-    ctx.fillRect(Math.round(p.x - camX), Math.round(HUD_H + p.y), p.sz, p.sz);
+    if (p.txt) text(p.txt, Math.round(p.x - camX - textW(p.txt) / 2), Math.round(HUD_H + p.y), p.color);   // an XP number, drifting up
+    else ctx.fillRect(Math.round(p.x - camX), Math.round(HUD_H + p.y), p.sz, p.sz);
   }
   ctx.globalAlpha = 1;
 
@@ -5000,6 +5036,7 @@ function drawCart(x, y, face, hi, reach) {
 function renderEnemySide(e, camX) {
   const x = e.x - camX, y = HUD_H + e.y;
   const f = ((e.t * 6) | 0) % 2, flip = e.face < 0;
+  FLASH = e.flash > 0.07 ? PAL.w : null;   // a hit shows on the thing itself for a few frames (and all through the hitstop)
   if (e.kind === 'ant') { if (!drawArt('ant', f, x, y, flip)) drawSpr('ant', f, x, y, flip); }
   else if (e.kind === 'grackle') { if (!drawArt('grackle', e.state === 'dive' ? 2 : f, x, y + 2, flip)) drawSpr('grackle', f, x, y + 4, flip); }
   else if (e.kind === 'wisp') {
@@ -5068,7 +5105,7 @@ function renderEnemySide(e, camX) {
     const gf = gregFrame(e, false, false, e.onGround && !e.crouch && !(e.stabT > 0) ? e.t : 0);
     if (drawArt('greg', gf, x, y, flip, PAL.j)) {
       for (const [ox, oy] of [[-1, 0], [1, 0], [0, -1]]) drawArt('greg', gf, x + ox, y + oy, flip, PAL.j);
-      drawArt('greg', gf, x, y, flip, PAL.k);
+      drawArt('greg', gf, x, y, flip, FLASH || PAL.k);   // his silhouette is already a tint, so the hit flash has to be asked for
       ctx.fillStyle = PAL.r; ctx.fillRect(Math.round(x) + (flip ? -3 : 1), Math.round(y) - (e.crouch ? 13 : 19), 2, 2);
     } else {
       let nm = 'g_idle', ff = 0;
@@ -5077,17 +5114,12 @@ function renderEnemySide(e, camX) {
       else if (e.stabT > 0) nm = 'g_stab';
       else { nm = 'g_walk'; ff = ((e.t * 8) | 0) % 2; }
       for (const [ox, oy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) drawSpr(nm, ff, x + ox, y + oy, flip, 1, PAL.j);
-      drawSpr(nm, ff, x, y, flip, 1, PAL.k);
+      drawSpr(nm, ff, x, y, flip, 1, FLASH || PAL.k);
       ctx.fillStyle = PAL.r; ctx.fillRect(Math.round(x) + (flip ? -3 : 1), Math.round(y) - (e.crouch ? 6 : 10), 2, 2);
       drawStick(x, y, flip, false, e.stabT > 0, e.crouch);
     }
   }
-  if (e.flash > 0) {
-    ctx.globalAlpha = 0.5;
-    ctx.fillStyle = PAL.w;
-    ctx.fillRect(Math.round(x - e.w / 2), Math.round(y - e.h), e.w, e.h);
-    ctx.globalAlpha = 1;
-  }
+  FLASH = null;
 }
 
 // ---- overworld rendering ----
@@ -5300,7 +5332,7 @@ function renderHUD() {
     ctx.fillStyle = PAL.B; ctx.fillRect(4, hy, 68, hh);
     ctx.fillStyle = P.heatT > heatLimit() - 1 ? PAL.r : PAL.y; ctx.fillRect(4, hy, 68 * Math.min(1, P.heatT / heatLimit()), hh);
   }
-  text('XP ' + G.xp + (cheapest() < Infinity ? '/' + cheapest() : ''), 108, 3, levelReady() ? PAL.w : PAL.y);
+  text('XP ' + G.xp + '/' + (capped() ? PIN_XP : cheapest()), 108, 3, levelReady() ? PAL.w : PAL.y);
   text('A' + G.atk + ' M' + G.mag + ' L' + G.lif, 108, 12, PAL.m);
   const sp = SPELLS[G.spellSel];
   text('SP:' + (G[sp.flag] ? sp.name : '-'), big ? 186 : 160, 3, PAL.m);
@@ -5450,7 +5482,7 @@ function renderGameover() {
   if (!bigKing || !drawArt('cedar_crown', 0, VW / 2, 120, false, null, 2)) drawSpr('cedarcrownp', 0, VW / 2, 116, false, 4);
   textC('GAME OVER', 78, PAL.r, 3);
   textC('THE POLLEN COUNT RISES', 108, PAL.y);
-  if (((performance.now() / 400) | 0) % 2 === 0) textC('PRESS ENTER TO CONTINUE', 128, PAL.w);
+  if (((performance.now() / 400) | 0) % 2 === 0) textC('PRESS ENTER TO CONTINUE' + (diedInAlamo() ? ' AT THE ALAMO' : ''), 128, PAL.w);
   if (G.lostXp) textC('UNSPENT XP LOST: ' + G.lostXp, 150, PAL.r);
   textC('LEVELS AND GEAR KEPT. REMEMBER THE ALAMO.', 200, PAL.G);
 }
