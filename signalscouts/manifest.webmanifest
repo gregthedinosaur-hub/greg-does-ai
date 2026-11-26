@@ -1,0 +1,11 @@
+{
+  "id": "./",
+  "name": "Signal Scouts",
+  "short_name": "Signal Scouts",
+  "scope": "./",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#050c12",
+  "theme_color": "#050c12",
+  "icons": [{ "src": "./scouts-icon.png", "sizes": "180x180", "type": "image/png" }]
+}
